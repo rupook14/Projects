@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheese Finder</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #f6f0e3; background: #151411; }
+  * { box-sizing: border-box; }
+  body { margin: 0; }
+  main { max-width: 56rem; margin: auto; padding: clamp(1rem, 5vw, 3rem); }
+  h1 { margin: 0 0 1.5rem; font-size: clamp(2rem, 6vw, 3.3rem); letter-spacing: -.045em; }
+  h2 { font-size: 1.2rem; margin: 0 0 1rem; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  section { border: 1px solid #494237; border-radius: 16px; padding: 1.25rem; background: #24211b; }
+  button { min-height: 44px; display: inline-flex; align-items: center; padding: .5rem .85rem; border: 1px solid #5e5546; border-radius: 9px; background: #332f27; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
+  button:hover { background: #4a4334; }
+  .primary { background: #ffdc77; color: #2b2008; border-color: #ffdc77; }
+  .primary:hover { background: #ffe6a2; }
+  :focus-visible { outline: 2px solid #ffdc77; outline-offset: 3px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: 1rem; }
+  input[type=range] { width: 100%; min-height: 36px; accent-color: #ffdc77; margin: 0; }
+  .switch { position: relative; flex: 0 0 54px; height: 44px; cursor: pointer; }
+  .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .track { position: absolute; inset: 8px 0; pointer-events: none; border-radius: 20px; background: #5e5546; }
+  .track::before { content: ""; position: absolute; top: 4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: #fff6df; }
+  .switch input:checked + .track { background: #997219; }
+  .switch input:checked + .track::before { transform: translateX(26px); }
+  .switch input:focus-visible + .track { outline: 2px solid #ffdc77; outline-offset: 3px; }
+  .hint, #feedback { color: #d2c7b4; font-size: .9rem; }
+  .hint { margin: .15rem 0 0; }
+  output { font-variant-numeric: tabular-nums; }
+  button:disabled { opacity: .6; cursor: wait; }
+  #feedback:empty { display: none; }
+  @media (max-width: 640px) {
+    .grid { grid-template-columns: 1fr; }
+    button { width: 100%; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cheese Finder</h1>
+  <div class="grid">
+    <section>
+      <h2>Display</h2>
+      <button id="flip" class="primary" type="button">Flip screen 180°</button>
+      <div class="row">
+        <label for="lock">Rotation lock</label>
+        <div class="switch">
+          <input id="lock" type="checkbox" role="switch" disabled>
+          <span class="track" aria-hidden="true"></span>
+        </div>
+      </div>
+      <p id="rotation-status" class="hint"></p>
+    </section>
+    <section>
+      <h2>Speaker</h2>
+      <div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">—</output></div>
+      <input id="volume" type="range" min="0" max="100" value="100" disabled>
+      <p class="hint">Adjusts game sounds relative to the physical volume knob.</p>
+    </section>
+    <section>
+      <h2>RGB light</h2>
+      <div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">—</output></div>
+      <input id="brightness" type="range" min="0" max="100" value="100" disabled>
+    </section>
+    <section>
+      <h2>Game</h2>
+      <button id="restart" type="button">Restart game</button>
+    </section>
+  </div>
+  <p id="feedback" role="status"></p>
+</main>
+<script>
+  const volume = document.querySelector('#volume');
+  const brightness = document.querySelector('#brightness');
+  const lock = document.querySelector('#lock');
+  const flip = document.querySelector('#flip');
+  const restart = document.querySelector('#restart');
+  const feedback = document.querySelector('#feedback');
+  let state;
+
+  function showLevel(control) {
+    document.querySelector('#' + control.id + '-value').textContent = control.value + '%';
+  }
+
+  function showState() {
+    volume.value = state.volume;
+    brightness.value = state.brightness;
+    lock.checked = state.locked;
+    showLevel(volume);
+    showLevel(brightness);
+    document.querySelector('#rotation-status').textContent =
+      state.locked ? 'Locked. Manual flip is available.' : 'Auto rotation enabled.';
+  }
+
+  async function send(path, fields, message) {
+    const controls = [volume, brightness, lock, flip, restart];
+    controls.forEach(control => { control.disabled = true; });
+    feedback.textContent = '';
+    try {
+      const options = fields ? { method: 'POST', body: new URLSearchParams(fields) } : {};
+      const response = await fetch(path, { cache: 'no-store', ...options });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (path !== '/refreshscreen') state = await response.json();
+      feedback.textContent = message || '';
+    } catch (error) {
+      feedback.textContent = 'Dashboard request failed. ' + error.message;
+    } finally {
+      if (state) showState();
+      controls.forEach(control => { control.disabled = !state && control !== flip && control !== restart; });
+    }
+  }
+
+  for (const control of [volume, brightness]) {
+    control.addEventListener('input', () => showLevel(control));
+    control.addEventListener('change', () => send('/' + control.id, { value: control.value }));
+  }
+  flip.addEventListener('click', () => send('/rotation', { mode: 'flip' }, 'Screen flip requested.'));
+  lock.addEventListener('change', () => send('/rotation', { mode: lock.checked ? 'lock' : 'auto' }));
+  restart.addEventListener('click', () => {
+    if (confirm('Restart the current game?')) send('/refreshscreen', null, 'Game restarted.');
+  });
+  send('/state');
+</script>
+</body>
+</html>
